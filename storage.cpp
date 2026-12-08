@@ -183,11 +183,16 @@ void db_load_notes()
 	_notes.clear();
 	if (!_db) return;
 
-	const char *sql = "SELECT id, title, created_at, updated_at FROM notes ORDER BY updated_at DESC;";
+	const char *sql =
+		"SELECT id, title, created_at, updated_at, "
+		"CASE WHEN strokes = '' THEN 1 ELSE (LENGTH(strokes) - LENGTH(REPLACE(strokes, ?, '')) + 1) END "
+		"FROM notes ORDER BY updated_at DESC;";
 	sqlite3_stmt *stmt = NULL;
 
 	if (sqlite3_prepare_v2(_db, sql, -1, &stmt, NULL) != SQLITE_OK)
 		return;
+
+	sqlite3_bind_text(stmt, 1, "\x1f", 1, SQLITE_STATIC);
 
 	while (sqlite3_step(stmt) == SQLITE_ROW)
 	{
@@ -197,6 +202,8 @@ void db_load_notes()
 		n.title = title ? (const char *)title : "";
 		n.created_at = (time_t)sqlite3_column_int64(stmt, 2);
 		n.updated_at = (time_t)sqlite3_column_int64(stmt, 3);
+		n.page_count = sqlite3_column_int(stmt, 4);
+		if (n.page_count < 1) n.page_count = 1;
 		_notes.push_back(n);
 	}
 
