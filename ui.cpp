@@ -4,7 +4,6 @@
 #include "export.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -505,15 +504,6 @@ void destroy_ink_overlay()
         _ink_overlay_valid = false;
     }
 }
-
-static long long monotonic_ms()
-{
-    using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
-}
-
-static long long _last_flush_ms = 0;
-static bool _flush_timer_armed = false;
 
 int rows_per_page()
 {
@@ -1147,7 +1137,6 @@ void draw_canvas()
     ensure_current_page();
     _toolbar_state_dirty = false;
     _dirty_rect_valid = false;
-    _flush_timer_armed = false;
 
     // ---- Writing Canvas (drawn first so chrome cleanly clips any edge ink) ----
     int top = canvas_draw_top();
@@ -1226,7 +1215,6 @@ void open_note_for_editing(int id, const std::string &title)
     _titlebar_touch_active = false;
     _toolbar_state_dirty = false;
     _dirty_rect_valid = false;
-    _flush_timer_armed = false;
     _state = STATE_CANVAS;
     _ink_overlay_valid = false;
 
@@ -1382,16 +1370,15 @@ static void flush_dirty_rect()
     int x2 = std::min(_width, _dirty_x2);
     int y2 = std::min(bottom, _dirty_y2);
     _dirty_rect_valid = false;
-    _last_flush_ms = monotonic_ms();
     if (x2 > x1 && y2 > y1)
         DynamicUpdateA2(x1, y1, x2 - x1, y2 - y1);
 }
 
 static void draw_flush_timer_cb()
 {
-    _flush_timer_armed = false;
-    if (_dirty_rect_valid)
-        flush_dirty_rect();
+    flush_dirty_rect();
+    if (_drawing)
+        SetWeakTimer("draw_flush", draw_flush_timer_cb, DRAW_FLUSH_INTERVAL_MS);
 }
 
 static void deferred_toolbar_refresh_cb()
@@ -1401,27 +1388,6 @@ static void deferred_toolbar_refresh_cb()
         _toolbar_state_dirty = false;
         draw_canvas_toolbar();
         PartialUpdate(0, _height - TOOLBAR_HEIGHT, _width, TOOLBAR_HEIGHT);
-    }
-}
-
-static void maybe_flush_live_ink()
-{
-    if (!_dirty_rect_valid) return;
-    long long now = monotonic_ms();
-    long long elapsed = now - _last_flush_ms;
-    int span_w = _dirty_x2 - _dirty_x1;
-    int span_h = _dirty_y2 - _dirty_y1;
-
-    if (elapsed >= DRAW_FLUSH_INTERVAL_MS ||
-        (elapsed >= DRAW_FAST_FLUSH_INTERVAL_MS &&
-         (span_w >= DRAW_FAST_FLUSH_SPAN_PX || span_h >= DRAW_FAST_FLUSH_SPAN_PX)))
-    {
-        flush_dirty_rect();
-    }
-    else if (!_flush_timer_armed)
-    {
-        _flush_timer_armed = true;
-        SetWeakTimer("draw_flush", draw_flush_timer_cb, DRAW_FLUSH_INTERVAL_MS + 4);
     }
 }
 
@@ -1507,7 +1473,8 @@ void canvas_pointer_down(int x, int y)
     FillArea(cx - pen_r, cy - pen_r, cap, cap, COL_BLACK);
     const int pad = pen_r + 2;
     expand_dirty_rect(cx - pad, cy - pad, cx + pad + 1, cy + pad + 1);
-    flush_dirty_rect();
+
+    SetWeakTimer("draw_flush", draw_flush_timer_cb, DRAW_FIRST_FLUSH_MS);
 }
 
 void canvas_pointer_move(int x, int y)
@@ -1551,19 +1518,6 @@ void canvas_pointer_move(int x, int y)
                     draw_segment_and_mark_dirty(st.back(), p);
                 st.push_back(p);
             }
-
-            if (y >= top && y < bottom)
-            {
-                Point p; p.x = (short)clamp_canvas_x(x); p.y = (short)clamp_canvas_y(y);
-                if (st.empty() || st.back().x != p.x || st.back().y != p.y)
-                {
-                    if (!st.empty())
-                        draw_segment_and_mark_dirty(st.back(), p);
-                    st.push_back(p);
-                }
-            }
-
-            maybe_flush_live_ink();
             return;
         }
     }
@@ -1575,7 +1529,6 @@ void canvas_pointer_move(int x, int y)
     if (!st.empty())
         draw_segment_and_mark_dirty(st.back(), p);
     st.push_back(p);
-    maybe_flush_live_ink();
 }
 
 void canvas_pointer_up(int x, int y)

@@ -25,9 +25,8 @@ constexpr int TITLEBAR_HEIGHT = 60;
 constexpr int TOOLBAR_HEIGHT = 100;
 constexpr int PEN_WIDTH = 3;
 constexpr int CHECKBOX_SIZE = 34;
-constexpr int DRAW_FLUSH_INTERVAL_MS = 28;
-constexpr int DRAW_FAST_FLUSH_INTERVAL_MS = 16;
-constexpr int DRAW_FAST_FLUSH_SPAN_PX = 72;
+constexpr int DRAW_FIRST_FLUSH_MS = 50;
+constexpr int DRAW_FLUSH_INTERVAL_MS = 90;
 constexpr bool USE_TOUCH_SECTION_SMOOTHING = true;
 
 enum AppState
